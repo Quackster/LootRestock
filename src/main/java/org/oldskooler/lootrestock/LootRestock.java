@@ -183,12 +183,16 @@ public class LootRestock implements ModInitializer {
 
         // Periodic reset task
         ServerTickEvents.END_SERVER_TICK.register(server -> {
-            dropHandler.processPendingUnpacks();
+            try {
+                dropHandler.processPendingUnpacks();
 
-            tickCounter++;
-            if (tickCounter >= 20) { // 20 ticks = 1 second
-                tickCounter = 0;
-                resetHandler.checkAndResetChests(server);
+                tickCounter++;
+                if (tickCounter >= 20) { // 20 ticks = 1 second
+                    tickCounter = 0;
+                    resetHandler.checkAndResetChests(server);
+                }
+            } catch (Exception e) {
+                LOGGER.error("Error while processing LootRestock tick", e);
             }
         });
     }

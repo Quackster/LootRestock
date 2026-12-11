@@ -59,7 +59,17 @@ public class ChestData {
      * @return the ServerWorld, or null if the world no longer exists
      */
     public ServerLevel getWorld(MinecraftServer server) {
-        Identifier worldId = Identifier.parse(worldName);
+        if (worldName == null || worldName.isBlank()) {
+            return null;
+        }
+
+        Identifier worldId;
+        try {
+            worldId = Identifier.parse(worldName);
+        } catch (RuntimeException e) {
+            return null;
+        }
+
         for (ServerLevel serverWorld : server.getAllLevels()) {
             if (serverWorld.dimension().identifier().equals(worldId)) {
                 return serverWorld;

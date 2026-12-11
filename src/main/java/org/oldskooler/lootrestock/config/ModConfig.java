@@ -10,6 +10,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.LocalDateTime;
+import java.util.Locale;
 import java.util.Properties;
 
 /**
@@ -19,10 +20,14 @@ import java.util.Properties;
  * <ul>
  *   <li><b>reset_time_value</b>: Number (e.g., 7)</li>
  *   <li><b>reset_time_unit</b>: Time unit (seconds, minutes, hours, days)</li>
- *   <li><b>reset_cron</b>: Optional cron expression (e.g. "0 0/30 * * * ?" or standard 5-field "0 0 * * *")</li>
+ *   <li><b>reset_cron</b>: Optional 5-field cron expression (e.g. "0 0 * * *")</li>
+ *   <li><b>vault_reset_time_value</b>: Number (e.g., 7)</li>
+ *   <li><b>vault_reset_time_unit</b>: Time unit (seconds, minutes, hours, days)</li>
+ *   <li><b>vault_reset_cron</b>: Optional 5-field cron expression for vault resets</li>
  *   <li><b>only_reset_when_empty</b>: true/false (default: true)</li>
  *   <li><b>include_barrels</b>: true/false (default: false)</li>
  *   <li><b>include_item_frames</b>: true/false (default: false)</li>
+ *   <li><b>include_vaults</b>: true/false (default: false)</li>
  *   <li><b>allow_chest_breaking</b>: Who can break chests - "op_only", "anyone", or "no_one" (default: op_only)</li>
  *   <li><b>allow_item_frame_breaking</b>: Who can break tracked item frames - "op_only", "anyone", or "no_one" (default: op_only)</li>
  *   <li><b>drop_container_on_unpack</b>: true/false (default: false)</li>
@@ -30,8 +35,7 @@ import java.util.Properties;
  *
  * Notes:
  * - If reset_cron is present and valid, it takes precedence over reset_time_value/reset_time_unit.
- * - Quartz's CronExpression will be used reflectively if available on the classpath. If not available,
- *   cron parsing will be skipped and the numeric time-based config will be used.
+ * - Invalid or unreadable config values leave every setting at its default rather than a partially loaded state.
  */
 public class ModConfig {
     private static final String CONFIG_FILE_NAME = "lootrestock.properties";
@@ -51,6 +55,7 @@ public class ModConfig {
 
     private static final long DEFAULT_RESET_TIME_VALUE = 7;
     private static final String DEFAULT_RESET_TIME_UNIT = "days";
+    private static final long DEFAULT_RESET_TIME_MS = 7L * 24 * 60 * 60 * 1000;
     private static final boolean DEFAULT_ONLY_RESET_WHEN_EMPTY = true;
     private static final boolean DEFAULT_INCLUDE_BARRELS = false;
     private static final boolean DEFAULT_INCLUDE_ITEM_FRAMES = false;
@@ -80,6 +85,10 @@ public class ModConfig {
     private long resetTimeMs;
     private long vaultResetTimeMs;
 
+    public ModConfig() {
+        resetToDefaults();
+    }
+
     /**
      * Enum representing who can break chests with loot tables.
      */
@@ -91,7 +100,7 @@ public class ModConfig {
         public static ChestBreakingPermission fromString(String value) {
             if (value == null) return DEFAULT_CHEST_BREAKING;
 
-            return switch (value.toLowerCase().trim()) {
+            return switch (value.trim().toLowerCase(Locale.ROOT)) {
                 case "op_only", "op" -> OP_ONLY;
                 case "anyone", "all" -> ANYONE;
                 case "no_one", "none", "nobody" -> NO_ONE;
@@ -118,6 +127,8 @@ public class ModConfig {
      * Creates a default config file if one doesn't exist.
      */
     public void load() {
+        resetToDefaults();
+
         Properties config = new Properties();
         Path configPath = Path.of(CONFIG_FILE_NAME);
 
@@ -146,7 +157,8 @@ public class ModConfig {
                     // Cron not present or not usable — fall back to numeric timeValue/timeUnit
                     timeValue = Long.parseLong(config.getProperty(CONFIG_TIME_VALUE_KEY,
                             String.valueOf(DEFAULT_RESET_TIME_VALUE)));
-                    timeUnit = config.getProperty(CONFIG_TIME_UNIT_KEY, DEFAULT_RESET_TIME_UNIT).toLowerCase();
+                    timeUnit = config.getProperty(CONFIG_TIME_UNIT_KEY, DEFAULT_RESET_TIME_UNIT)
+                            .trim().toLowerCase(Locale.ROOT);
 
                     if (timeValue <= 0) {
                         throw new IllegalArgumentException(CONFIG_TIME_VALUE_KEY + " must be greater than 0");
@@ -168,7 +180,8 @@ public class ModConfig {
                 if (!useVaultCron) {
                     vaultTimeValue = Long.parseLong(config.getProperty(CONFIG_VAULT_TIME_VALUE_KEY,
                             String.valueOf(DEFAULT_RESET_TIME_VALUE)));
-                    vaultTimeUnit = config.getProperty(CONFIG_VAULT_TIME_UNIT_KEY, DEFAULT_RESET_TIME_UNIT).toLowerCase();
+                    vaultTimeUnit = config.getProperty(CONFIG_VAULT_TIME_UNIT_KEY, DEFAULT_RESET_TIME_UNIT)
+                            .trim().toLowerCase(Locale.ROOT);
 
                     if (vaultTimeValue <= 0) {
                         throw new IllegalArgumentException(CONFIG_VAULT_TIME_VALUE_KEY + " must be greater than 0");
@@ -177,19 +190,14 @@ public class ModConfig {
             } else {
                 createDefaultConfig(config, configPath);
             }
-        } catch (IOException | IllegalArgumentException e) {
+        } catch (Exception e) {
             LootRestock.LOGGER.warn("Failed to load or parse config. Using defaults: {} {}",
                     DEFAULT_RESET_TIME_VALUE, DEFAULT_RESET_TIME_UNIT, e);
             timeValue = DEFAULT_RESET_TIME_VALUE;
             timeUnit = DEFAULT_RESET_TIME_UNIT;
             vaultTimeValue = DEFAULT_RESET_TIME_VALUE;
             vaultTimeUnit = DEFAULT_RESET_TIME_UNIT;
-            useCron = false;
-            cronExpression = null;
-            cronParser = null;
-            useVaultCron = false;
-            vaultCronExpression = null;
-            vaultCronParser = null;
+            resetToDefaults();
         }
 
         if (!useCron) {
@@ -206,6 +214,24 @@ public class ModConfig {
             LootRestock.LOGGER.info("Vault reset time set to {} {} ({} ms)",
                     vaultTimeValue, vaultTimeUnit, vaultResetTimeMs);
         }
+    }
+
+    private void resetToDefaults() {
+        includeBarrels = DEFAULT_INCLUDE_BARRELS;
+        includeItemFrames = DEFAULT_INCLUDE_ITEM_FRAMES;
+        includeVaults = DEFAULT_INCLUDE_VAULTS;
+        onlyResetWhenEmpty = DEFAULT_ONLY_RESET_WHEN_EMPTY;
+        dropContainerOnUnpack = DEFAULT_DROP_CONTAINER_ON_UNPACK;
+        chestBreakingPermission = DEFAULT_CHEST_BREAKING;
+        itemFrameBreakingPermission = DEFAULT_CHEST_BREAKING;
+        useCron = false;
+        cronExpression = null;
+        cronParser = null;
+        useVaultCron = false;
+        vaultCronExpression = null;
+        vaultCronParser = null;
+        resetTimeMs = DEFAULT_RESET_TIME_MS;
+        vaultResetTimeMs = DEFAULT_RESET_TIME_MS;
     }
 
     private void loadExistingConfig(Properties config, Path configPath) throws IOException {
@@ -350,19 +376,7 @@ public class ModConfig {
             out.write(sb.toString().getBytes());
         }
 
-        onlyResetWhenEmpty = DEFAULT_ONLY_RESET_WHEN_EMPTY;
-        includeBarrels = DEFAULT_INCLUDE_BARRELS;
-        includeItemFrames = DEFAULT_INCLUDE_ITEM_FRAMES;
-        includeVaults = DEFAULT_INCLUDE_VAULTS;
-        chestBreakingPermission = DEFAULT_CHEST_BREAKING;
-        itemFrameBreakingPermission = DEFAULT_CHEST_BREAKING;
-        dropContainerOnUnpack = DEFAULT_DROP_CONTAINER_ON_UNPACK;
-        useCron = false;
-        cronExpression = null;
-        cronParser = null;
-        useVaultCron = false;
-        vaultCronExpression = null;
-        vaultCronParser = null;
+        resetToDefaults();
     }
 
     /**

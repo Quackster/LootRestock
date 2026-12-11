@@ -66,6 +66,12 @@ public class ChestResetHandler {
         while (iterator.hasNext()) {
             Map.Entry<String, ChestData> entry = iterator.next();
             ChestData data = entry.getValue();
+            if (data == null) {
+                iterator.remove();
+                needsSave = true;
+                continue;
+            }
+
             BlockPos pos = data.getBlockPos();
             ServerLevel world = data.getWorld(server);
 
@@ -151,6 +157,10 @@ public class ChestResetHandler {
         }
 
         VaultServerData serverData = vault.getServerData();
+        if (serverData == null) {
+            return false;
+        }
+
         Set<UUID> rewardedPlayers = ((VaultServerDataAccessor) serverData).getRewardedPlayers();
         Map<String, Long> trackedRewardedPlayers = data.getVaultRewardedPlayerTimes();
         if (rewardedPlayers.isEmpty()) {
